@@ -167,6 +167,7 @@ ______________________________________________________________________
 | `statusLine.padding`                | `0`                                | Status line flush with the edge                                                        |
 | `autoUpdatesChannel`                | `latest`                           | Track the latest release channel                                                       |
 | `timeFormat`                        | `24-hour`                          | 24-hour clock in the UI                                                                |
+| `env.ENABLE_CLAUDEAI_MCP_SERVERS`   | `"false"`                          | claude.ai connectors (Gmail, Drive, Asana…) not loaded as MCP servers                  |
 | `enableArtifact`                    | `false`                            | Artifacts disabled                                                                     |
 | `autoMode.soft_deny`                | `$defaults` + `Bash(psql:* prod*)` | Built-in soft-deny rules plus a block on `psql` against prod targets                   |
 | `worktree.baseRef`                  | `fresh`                            | New worktrees branch from the remote default branch (the default; `head` = local HEAD) |
