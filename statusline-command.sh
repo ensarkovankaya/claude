@@ -13,7 +13,8 @@
 #   (segments shown only when present):
 #     line 1  identity:  @account · ◆model ▲effort gauge · ⎇branch
 #                        · ⌂worktree · ⚙agent
-#     line 2  session:   ctx bar (+⚠200k) · $cost · ◷duration · ±lines
+#     line 2  session:   ctx bar vs auto-compact window + used/window
+#                        (+⚠200k) · $cost · ◷duration · ±lines
 #                        · ✻think · »fast
 #     line 3  quota:     5h & 7d bars with pace marker ┃ and ↻reset clocks
 #     line 4  location:  ▸cwd · vim mode · version · ✎(non-default) style
@@ -33,7 +34,7 @@ input=$(cat)
 # kept. Rate-limit percents stay empty when the payload has none.
 IFS=$'\x1f' read -r model cwd ctx_pct cost lines_add lines_rem effort \
     think fast five_pct seven_pct five_reset seven_reset out_style version vim_mode exceeds \
-    duration_ms worktree agent \
+    duration_ms worktree agent ctx_size ctx_tokens \
     < <(echo "$input" | jq -r 'def pct: if . == null then "" else round end; [
         .model.display_name             // "Claude",
         .cwd                            // "",
@@ -54,13 +55,18 @@ IFS=$'\x1f' read -r model cwd ctx_pct cost lines_add lines_rem effort \
         (.exceeds_200k_tokens           // false),
         ((.cost.total_duration_ms       // 0) | floor),
         (.workspace.git_worktree        // .worktree.name // ""),
-        (.agent.name                    // "")
+        (.agent.name                    // ""),
+        ((.context_window.context_window_size // 0) | floor),
+        # Tokens in context, rebuilt from used_percentage (input-only, same
+        # basis Claude Code compacts on) so it is never a cumulative total
+        (((.context_window.used_percentage // 0) * (.context_window.context_window_size // 0) / 100) | round)
       ] | map(tostring) | join("\u001f")' 2>/dev/null)
 
 # Defaults for an empty/invalid payload so the arithmetic below never errors
 model=${model:-Claude} ctx_pct=${ctx_pct:-0} cost=${cost:-0}
 lines_add=${lines_add:-0} lines_rem=${lines_rem:-0}
 five_reset=${five_reset:-0} seven_reset=${seven_reset:-0} duration_ms=${duration_ms:-0}
+ctx_size=${ctx_size:-0} ctx_tokens=${ctx_tokens:-0}
 
 # Home prefix shown as ~ (built by hand: a ~ in ${var/#…/~} gets tilde-expanded)
 dir="$cwd"
@@ -72,6 +78,43 @@ cfg_dir="${CLAUDE_CONFIG_DIR/#\~/$HOME}"
 acct_file="${cfg_dir:+$cfg_dir/.claude.json}"
 acct_file="${acct_file:-$HOME/.claude.json}"
 acct=$(jq -r '.oauthAccount.emailAddress // empty' "$acct_file" 2>/dev/null | cut -d@ -f1)
+
+# Token count from "400000", "400k" or "1M"; emits nothing when unparseable.
+parse_tokens() {
+  local v=$1 mul=1
+  case "$v" in
+    *[kK]) v=${v%?} mul=1000 ;;
+    *[mM]) v=${v%?} mul=1000000 ;;
+  esac
+  case "$v" in ''|*[!0-9]*) return ;; esac
+  printf '%s' $(( v * mul ))
+}
+
+# Context is measured against the auto-compact window, not the model's full
+# window: on 1M models "auto" compacts near 400k, which used_percentage shows
+# as ~37%, so a full-window bar never warns before compaction.
+# Source order: CLAUDE_CODE_AUTO_COMPACT_WINDOW > autoCompactWindow in user
+# settings > default (400k on 1M+ models, else the full window); clamped to
+# [100k, model window] like Claude Code does.
+ctx_win=0
+if [ "$ctx_size" -gt 0 ]; then
+  ctx_win=$(parse_tokens "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}")
+  [ -z "$ctx_win" ] && ctx_win=$(parse_tokens "$(jq -r '.autoCompactWindow // empty' \
+      "${cfg_dir:-$HOME/.claude}/settings.json" 2>/dev/null)")
+  if [ -z "$ctx_win" ]; then
+    if [ "$ctx_size" -ge 1000000 ]; then ctx_win=400000; else ctx_win=$ctx_size; fi
+  fi
+  [ "$ctx_win" -lt 100000 ] && ctx_win=100000
+  [ "$ctx_win" -gt "$ctx_size" ] && ctx_win=$ctx_size
+  ctx_pct=$(( (ctx_tokens * 100 + ctx_win / 2) / ctx_win ))
+fi
+
+# Compact token count: 1234 -> 1k, 400000 -> 400k, 1000000 -> 1M.
+fmt_k() {
+  if [ "$1" -ge 1000000 ] && [ $(( $1 % 1000000 )) -eq 0 ]; then printf '%dM' $(( $1 / 1000000 ))
+  else printf '%dk' $(( ($1 + 500) / 1000 ))
+  fi
+}
 
 # Resolve git branch; fall back to short SHA when detached.
 # GIT_OPTIONAL_LOCKS=0 keeps git from writing lock files on a read-only query.
@@ -213,8 +256,10 @@ add line1 "$seg"
 [ -n "$agent" ]    && add line1 "$(sym ⚙)${DIM}${MAGENTA}${agent}${RESET}"
 
 # ── Line 2: this session — usage + reasoning mode ────────────────────
-# Context window bar (+ 200k warning badge when exceeded)
+# Context bar against the auto-compact window, with tokens/window when the
+# payload has the window size (+ 200k warning badge when exceeded)
 seg="$(sym ctx)$(bar "$ctx_pct") ${DIM}$(pct_color "$ctx_pct")${ctx_pct}%${RESET}"
+[ "$ctx_win" -gt 0 ] && seg="${seg} ${DIM}${GRAY}$(fmt_k "$ctx_tokens")/$(fmt_k "$ctx_win")${RESET}"
 [ "$exceeds" = "true" ] && seg="${seg} ${DIM}${RED}⚠200k${RESET}"
 line2=""
 add line2 "$seg"
