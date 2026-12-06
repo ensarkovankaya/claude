@@ -132,7 +132,7 @@ Not part of this setup; enable where needed:
 
 ### 6. Verify
 
-1. [ ] Status line renders up to 4 lines at the bottom: identity (`@account · ◆model ▲effort · ⎇branch · ⌂worktree · ⚙agent`) / session (`ctx bar vs auto-compact window + used/window · $cost · ◷duration · ±lines · ✻think · »fast`) / quota (`5h & 7d bars w/ ┃ pace marker · ↻reset`) / location (`▸~/cwd · vim · version · ✎style`). Segments appear only when present.
+1. [ ] Status line renders up to 4 lines at the bottom: identity (`@account · ◆model ▲effort · ⎇branch · ⌂worktree · ⚙agent`) / session (`ctx bar vs auto-compact window + used/window · cache time left · $cost · ◷duration · ±lines · ✻think · »fast`) / quota (`5h & 7d bars w/ ┃ pace marker · ↻reset`) / location (`▸~/cwd · vim · version · ✎style`). Segments appear only when present.
 2. [ ] `/plugin` shows all 9 plugins enabled
 3. [ ] context-mode auto-deployed its hook: `~/.claude/hooks/context-mode-cache-heal.mjs` exists and `settings.json` gained a `SessionStart` entry
 4. [ ] Ask Claude to write a test `.md` file — the mdformat hook should reformat it

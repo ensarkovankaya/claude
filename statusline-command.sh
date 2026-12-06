@@ -14,7 +14,7 @@
 #     line 1  identity:  @account · ◆model ▲effort gauge · ⎇branch
 #                        · ⌂worktree · ⚙agent
 #     line 2  session:   ctx bar vs auto-compact window + used/window
-#                        · $cost · ◷duration · ±lines · ✻think · »fast
+#                        · cache time left · $cost · ◷duration · ±lines · ✻think · »fast
 #     line 3  quota:     5h & 7d bars with pace marker ┃ and ↻reset clocks
 #     line 4  location:  ▸cwd · vim mode · version · ✎(non-default) style
 #   Bars are 10 cells with 1/8 sub-cell blocks, colored by threshold:
@@ -33,7 +33,7 @@ input=$(cat)
 # kept. Rate-limit percents stay empty when the payload has none.
 IFS=$'\x1f' read -r model cwd ctx_pct cost lines_add lines_rem effort \
     think fast five_pct seven_pct five_reset seven_reset out_style version vim_mode \
-    duration_ms worktree agent ctx_size ctx_tokens model_id \
+    duration_ms worktree agent ctx_size ctx_tokens model_id transcript \
     < <(echo "$input" | jq -r 'def pct: if . == null then "" else round end; [
         .model.display_name             // "Claude",
         .cwd                            // "",
@@ -63,7 +63,8 @@ IFS=$'\x1f' read -r model cwd ctx_pct cost lines_add lines_rem effort \
           // ((.context_window.current_usage // {})
               | (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0))
           // 0) | floor),
-        (.model.id                      // "")
+        (.model.id                      // ""),
+        (.transcript_path               // "")
       ] | map(tostring) | join("\u001f")' 2>/dev/null)
 
 # Defaults for an empty/invalid payload so the arithmetic below never errors
@@ -114,6 +115,27 @@ if [ "$ctx_size" -gt 0 ]; then
   [ "$ctx_win" -lt 100000 ] && ctx_win=100000
   [ "$ctx_win" -gt "$ctx_size" ] && ctx_win=$ctx_size
   ctx_pct=$(( (ctx_tokens * 100 + ctx_win / 2) / ctx_win ))
+fi
+
+# Prompt cache expiry epoch + TTL (seconds): last API response time + TTL. Every cache
+# read/write resets the TTL, so the latest assistant entry with usage is the
+# anchor. TTL comes from the newest entry that wrote cache (1h when
+# ephemeral_1h tokens were written, 5m when ephemeral_5m); 5m if none in
+# view. Only the transcript tail is read; lines that fail to parse are
+# skipped. 0 = no response yet.
+cache_exp=0 cache_ttl=0
+if [ -n "$transcript" ] && [ -f "$transcript" ]; then
+  read -r cache_exp cache_ttl < <(tail -n 400 "$transcript" 2>/dev/null | jq -Rrn '
+      [inputs | fromjson? | select(.type == "assistant" and .message.usage != null)] as $a
+      | if ($a | length) == 0 then "0 0" else
+          ($a[-1].timestamp | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) as $t
+          | ([$a[].message.usage.cache_creation // {}
+              | if   (.ephemeral_1h_input_tokens // 0) > 0 then 3600
+                elif (.ephemeral_5m_input_tokens // 0) > 0 then 300
+                else empty end] | last // 300) as $ttl
+          | "\($t + $ttl | floor) \($ttl)"
+        end' 2>/dev/null)
+  case "$cache_exp$cache_ttl" in ''|*[!0-9]*) cache_exp=0 cache_ttl=0 ;; esac
 fi
 
 # Compact token count: 1234 -> 1k, 400000 -> 400k, 1000000 -> 1M.
@@ -269,6 +291,17 @@ seg="$(sym ctx)$(bar "$ctx_pct") ${DIM}$(pct_color "$ctx_pct")${ctx_pct}%${RESET
 [ "$ctx_win" -gt 0 ] && seg="${seg} ${DIM}${GRAY}$(fmt_k "$ctx_tokens")/$(fmt_k "$ctx_win")${RESET}"
 line2=""
 add line2 "$seg"
+
+# Prompt cache time left, colored as it cools: green while > 50% of the TTL
+# is left, yellow > 20%, red below; red ✗ once expired (next request
+# re-writes it). Minutes from 60s up, seconds below.
+if [ "$cache_exp" -gt "$now" ] && [ "$cache_ttl" -gt 0 ]; then
+  left=$(( cache_exp - now ))
+  if [ "$left" -ge 60 ]; then left_fmt="$(( left / 60 ))m"; else left_fmt="${left}s"; fi
+  add line2 "$(sym cache)${DIM}$(pct_color $(( 100 - left * 100 / cache_ttl )))${left_fmt}${RESET}"
+elif [ "$cache_exp" -gt 0 ]; then
+  add line2 "$(sym cache)${DIM}${RED}✗${RESET}"
+fi
 
 # Session cost (2 decimals)
 cost_fmt=$(export LC_ALL=C; printf '%.2f' "$cost" 2>/dev/null) || cost_fmt="0.00"
