@@ -34,7 +34,7 @@ input=$(cat)
 # kept. Rate-limit percents stay empty when the payload has none.
 IFS=$'\x1f' read -r model cwd ctx_pct cost lines_add lines_rem effort \
     think fast five_pct seven_pct five_reset seven_reset out_style version vim_mode exceeds \
-    duration_ms worktree agent ctx_size ctx_tokens \
+    duration_ms worktree agent ctx_size ctx_tokens model_id \
     < <(echo "$input" | jq -r 'def pct: if . == null then "" else round end; [
         .model.display_name             // "Claude",
         .cwd                            // "",
@@ -57,9 +57,15 @@ IFS=$'\x1f' read -r model cwd ctx_pct cost lines_add lines_rem effort \
         (.workspace.git_worktree        // .worktree.name // ""),
         (.agent.name                    // ""),
         ((.context_window.context_window_size // 0) | floor),
-        # Tokens in context, rebuilt from used_percentage (input-only, same
-        # basis Claude Code compacts on) so it is never a cumulative total
-        (((.context_window.used_percentage // 0) * (.context_window.context_window_size // 0) / 100) | round)
+        # Tokens in context: input + cache creation + cache read of the last
+        # API response, the basis Claude Code compacts on. Not rebuilt from
+        # used_percentage: since v2.1.336 that is relative to the auto-compact
+        # window, not context_window_size.
+        ((.context_window.total_input_tokens
+          // ((.context_window.current_usage // {})
+              | (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0))
+          // 0) | floor),
+        (.model.id                      // "")
       ] | map(tostring) | join("\u001f")' 2>/dev/null)
 
 # Defaults for an empty/invalid payload so the arithmetic below never errors
@@ -91,15 +97,18 @@ parse_tokens() {
 }
 
 # Context is measured against the auto-compact window, not the model's full
-# window: on 1M models "auto" compacts near 400k, which used_percentage shows
-# as ~37%, so a full-window bar never warns before compaction.
-# Source order: CLAUDE_CODE_AUTO_COMPACT_WINDOW > autoCompactWindow in user
-# settings > default (400k on 1M+ models, else the full window); clamped to
-# [100k, model window] like Claude Code does.
+# window: on 1M models "auto" compacts near 400k, so a full-window bar never
+# warns before compaction.
+# Source order: CLAUDE_CODE_AUTO_COMPACT_WINDOW > modelSettings.<model id>.
+# autoCompactWindow > autoCompactWindow in user settings > default (400k on
+# 1M+ models, else the full window); clamped to [100k, model window] like
+# Claude Code does. A "[1m]"-style suffix on the model id is dropped for the
+# modelSettings lookup.
 ctx_win=0
 if [ "$ctx_size" -gt 0 ]; then
   ctx_win=$(parse_tokens "${CLAUDE_CODE_AUTO_COMPACT_WINDOW:-}")
-  [ -z "$ctx_win" ] && ctx_win=$(parse_tokens "$(jq -r '.autoCompactWindow // empty' \
+  [ -z "$ctx_win" ] && ctx_win=$(parse_tokens "$(jq -r --arg m "${model_id%%\[*}" \
+      '.modelSettings[$m].autoCompactWindow // .autoCompactWindow // empty' \
       "${cfg_dir:-$HOME/.claude}/settings.json" 2>/dev/null)")
   if [ -z "$ctx_win" ]; then
     if [ "$ctx_size" -ge 1000000 ]; then ctx_win=400000; else ctx_win=$ctx_size; fi
