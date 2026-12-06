@@ -14,8 +14,7 @@
 #     line 1  identity:  @account · ◆model ▲effort gauge · ⎇branch
 #                        · ⌂worktree · ⚙agent
 #     line 2  session:   ctx bar vs auto-compact window + used/window
-#                        (+⚠200k) · $cost · ◷duration · ±lines
-#                        · ✻think · »fast
+#                        · $cost · ◷duration · ±lines · ✻think · »fast
 #     line 3  quota:     5h & 7d bars with pace marker ┃ and ↻reset clocks
 #     line 4  location:  ▸cwd · vim mode · version · ✎(non-default) style
 #   Bars are 10 cells with 1/8 sub-cell blocks, colored by threshold:
@@ -33,7 +32,7 @@ input=$(cat)
 # unit separator so the model name's spaces survive and empty columns are
 # kept. Rate-limit percents stay empty when the payload has none.
 IFS=$'\x1f' read -r model cwd ctx_pct cost lines_add lines_rem effort \
-    think fast five_pct seven_pct five_reset seven_reset out_style version vim_mode exceeds \
+    think fast five_pct seven_pct five_reset seven_reset out_style version vim_mode \
     duration_ms worktree agent ctx_size ctx_tokens model_id \
     < <(echo "$input" | jq -r 'def pct: if . == null then "" else round end; [
         .model.display_name             // "Claude",
@@ -52,7 +51,6 @@ IFS=$'\x1f' read -r model cwd ctx_pct cost lines_add lines_rem effort \
         (.output_style.name             // ""),
         (.version                       // ""),
         (.vim.mode                      // ""),
-        (.exceeds_200k_tokens           // false),
         ((.cost.total_duration_ms       // 0) | floor),
         (.workspace.git_worktree        // .worktree.name // ""),
         (.agent.name                    // ""),
@@ -266,10 +264,9 @@ add line1 "$seg"
 
 # ── Line 2: this session — usage + reasoning mode ────────────────────
 # Context bar against the auto-compact window, with tokens/window when the
-# payload has the window size (+ 200k warning badge when exceeded)
+# payload has the window size
 seg="$(sym ctx)$(bar "$ctx_pct") ${DIM}$(pct_color "$ctx_pct")${ctx_pct}%${RESET}"
 [ "$ctx_win" -gt 0 ] && seg="${seg} ${DIM}${GRAY}$(fmt_k "$ctx_tokens")/$(fmt_k "$ctx_win")${RESET}"
-[ "$exceeds" = "true" ] && seg="${seg} ${DIM}${RED}⚠200k${RESET}"
 line2=""
 add line2 "$seg"
 
