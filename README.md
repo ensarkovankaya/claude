@@ -132,7 +132,7 @@ Not part of this setup; enable where needed:
 
 ### 6. Verify
 
-1. [ ] Status line renders up to 4 lines at the bottom: identity (`@account · ◆model ▲effort · ⎇branch · ⌂worktree · ⚙agent`) / session (`ctx bar vs auto-compact window + used/window · cache time left · $cost · ◷duration · ±lines · ✻think · »fast`) / quota (`5h & 7d bars w/ ┃ pace marker · ↻reset`) / location (`▸~/cwd · vim · version · ✎style`). Segments appear only when present.
+1. [ ] Status line renders up to 4 lines at the bottom: identity (`@account · ◆model ▲effort · ⎇branch · ⌂worktree · ⚙agent`) / session (`ctx bar vs auto-compact window + used/window · cache time left · $cost · ◷duration · ±lines · ✻think · »fast`) / quota (`5h & 7d bars w/ ┃ pace marker · ↻reset`) / location (`▸~/cwd · vim · version · ✎style`). Segments appear only when present. `cache` counts down the prompt cache TTL (last response + 1h/5m): green > 50% left, yellow > 20%, red below, red `✗` when expired.
 2. [ ] `/plugin` shows all 9 plugins enabled
 3. [ ] context-mode auto-deployed its hook: `~/.claude/hooks/context-mode-cache-heal.mjs` exists and `settings.json` gained a `SessionStart` entry
 4. [ ] Ask Claude to write a test `.md` file — the mdformat hook should reformat it
@@ -160,6 +160,7 @@ ______________________________________________________________________
 | `language`                          | `türkçe`                           | UI / responses language                                                                |
 | `tui`                               | `fullscreen`                       | Full-screen TUI layout                                                                 |
 | `statusLine.padding`                | `0`                                | Status line flush with the edge                                                        |
+| `statusLine.refreshInterval`        | `30`                               | Re-run the status line every 30s while idle so the cache countdown keeps ticking       |
 | `autoUpdatesChannel`                | `latest`                           | Track the latest release channel                                                       |
 | `timeFormat`                        | `24-hour`                          | 24-hour clock in the UI                                                                |
 | `env.ENABLE_CLAUDEAI_MCP_SERVERS`   | `"false"`                          | claude.ai connectors (Gmail, Drive, Asana…) not loaded as MCP servers                  |
